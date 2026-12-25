@@ -3,10 +3,15 @@
 ## A little about me 🧋
 
 - Engineering/Science student
-- Coding since 2015 🕙
-- I make websites, apps, tools, things that fly
+- Started with [Stencyl](https://www.stencyl.com) in 2015
+- I make websites, apps, tools and software that flies
 
-See the [main site](https://jtpotato.github.io/)
+The world's a beautiful place, and I hope to help people see that :)
+
+See [my website](https://jtpotato.com/)!
+
+# Things I've Learned
+> More like badges I've found...
 
 ### Frontend
 
