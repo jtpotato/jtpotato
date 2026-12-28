@@ -10,7 +10,10 @@ The world's a beautiful place, and I hope to help people see that :)
 
 See [my website](https://jtpotato.com/)!
 
-# Things I've Learned
+## Working On
+- [jtpotato/video](https://github.com/jtpotato/video), a fast, agent-friendly motion graphics tool
+
+## Things I've Learned
 > More like badges I've found...
 
 ### Frontend
