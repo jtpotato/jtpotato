@@ -1,13 +1,14 @@
 import { dateShort, formatTokens, niceMax, weekdayShort, type DayUsage, type UsageSnapshot } from "./usage.ts";
 
 const COLS = 70;
-const ROWS = 17;
-const CHART_ROWS = 8;
+const CHART_ROW_START = 2;
+const CHART_ROWS = 12;
+const ROWS = 21;
 const DAY_SLOTS = 7;
 const BAR_WIDTH = 5;
 const SLOT_WIDTH = 8;
-const PLOT_START_COL = 11;
-const AXIS_COL = 9;
+const PLOT_START_COL = 12;
+const AXIS_COL = 10;
 const LABEL_END_COL = 7;
 
 const FONT_SIZE = 15;
@@ -101,14 +102,16 @@ function drawFrame(grid: Cell[][], rightText: string): void {
   }
 }
 
-function renderGrid(grid: Cell[][], title: string, stretchRows?: { from: number; to: number }): string {
-  const height = PAD_Y * 2 + grid.length * LINE_HEIGHT;
+function renderGrid(grid: Cell[][], title: string, chartRows?: { from: number; to: number }): string {
   const lines: string[] = [];
-  const stretch = LINE_HEIGHT / FONT_SIZE;
+  let top = PAD_Y;
 
   for (let r = 0; r < grid.length; r++) {
     const cells = grid[r]!;
-    const y = PAD_Y + r * LINE_HEIGHT + FONT_SIZE;
+    const inChart = chartRows !== undefined && r >= chartRows.from && r <= chartRows.to;
+    const isBaseline = chartRows !== undefined && r === chartRows.to + 1;
+    const rowHeight = inChart ? FONT_SIZE : LINE_HEIGHT;
+    const y = top + FONT_SIZE - (isBaseline ? 7 : 0);
     const spans: string[] = [];
     let start = 0;
     while (start < COLS) {
@@ -126,15 +129,11 @@ function renderGrid(grid: Cell[][], title: string, stretchRows?: { from: number;
       start = end;
     }
 
-    const shouldStretch = stretchRows !== undefined && r >= stretchRows.from && r <= stretchRows.to;
-    if (shouldStretch) {
-      lines.push(
-        `<text x="0" y="0" transform="translate(${PAD_X} ${y}) scale(1 ${stretch.toFixed(4)})" xml:space="preserve">${spans.join("")}</text>`,
-      );
-    } else {
-      lines.push(`<text x="${PAD_X}" y="${y}" xml:space="preserve">${spans.join("")}</text>`);
-    }
+    lines.push(`<text x="${PAD_X}" y="${y}" xml:space="preserve">${spans.join("")}</text>`);
+    top += rowHeight;
   }
+
+  const height = top + PAD_Y;
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_WIDTH}" height="${height}" viewBox="0 0 ${SVG_WIDTH} ${height}" role="img" aria-label="${escapeXml(title)}">`,
@@ -178,10 +177,10 @@ export function renderUsageSvg(snapshot: UsageSnapshot): string {
   const peakDay = peakIndex >= 0 ? days[peakIndex] : undefined;
 
   for (let row = 0; row < CHART_ROWS; row++) {
-    const gridRow = 2 + row;
+    const gridRow = CHART_ROW_START + row;
     put(grid, gridRow, AXIS_COL, "┤", COLORS.axis);
 
-    if (row % 2 === 0) {
+    if (row % 3 === 0) {
       const axisValue = (axisMax * (CHART_ROWS - row)) / CHART_ROWS;
       putRight(grid, gridRow, LABEL_END_COL, formatTokens(axisValue), COLORS.label);
     }
@@ -199,7 +198,7 @@ export function renderUsageSvg(snapshot: UsageSnapshot): string {
     }
   }
 
-  const baselineRow = 2 + CHART_ROWS;
+  const baselineRow = CHART_ROW_START + CHART_ROWS;
   putRight(grid, baselineRow, LABEL_END_COL, "0", COLORS.label);
   put(grid, baselineRow, AXIS_COL, "┼", COLORS.axis);
   put(grid, baselineRow, AXIS_COL + 1, "─", COLORS.axis);
@@ -256,7 +255,7 @@ export function renderUsageSvg(snapshot: UsageSnapshot): string {
   ]);
 
   const title = `Capy token usage over the last 7 days (UTC): ${formatTokens(total)} tokens`;
-  return renderGrid(grid, title, { from: 2, to: 2 + CHART_ROWS - 1 });
+  return renderGrid(grid, title, { from: CHART_ROW_START, to: CHART_ROW_START + CHART_ROWS - 1 });
 }
 
 export function renderErrorSvg(message: string, detail?: string): string {
