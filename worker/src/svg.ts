@@ -1,7 +1,7 @@
 import { polygonCentroid, voronoiTreemap, type TreemapPoint } from "./treemap.ts";
 import { dateShort, formatTokens, niceMax, weekdayShort, type DayUsage, type UsageSnapshot } from "./usage.ts";
 
-const COLS = 70;
+export const COLS = 70;
 const CHART_ROW_START = 2;
 const CHART_ROWS = 12;
 const ROWS = 21;
@@ -12,11 +12,11 @@ const PLOT_START_COL = 12;
 const AXIS_COL = 10;
 const LABEL_END_COL = 7;
 
-const FONT_SIZE = 15;
-const LINE_HEIGHT = 20;
-const PAD_X = 20;
-const PAD_Y = 20;
-const SVG_WIDTH = 676;
+export const FONT_SIZE = 15;
+export const LINE_HEIGHT = 20;
+export const PAD_X = 20;
+export const PAD_Y = 20;
+export const SVG_WIDTH = 676;
 const TREEMAP_WIDTH = SVG_WIDTH - PAD_X * 2;
 const TREEMAP_HEIGHT = 180;
 const TREEMAP_GAP = 8;
@@ -32,7 +32,7 @@ const LEGEND_TOP_GAP = 10;
 const FONT_STACK =
   "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', 'Courier New', monospace";
 
-const COLORS = {
+export const COLORS = {
   bg: "#0b0f14",
   frame: "#3d444d",
   title: "#7ee787",
@@ -61,21 +61,21 @@ const MODEL_COLORS = [
 const PARTIAL_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇"];
 const SPARK_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 
-interface Cell {
+export interface Cell {
   ch: string;
   color: string;
   bold: boolean;
 }
 
-type Segment = readonly [text: string, color: string, bold?: boolean];
+export type Segment = readonly [text: string, color: string, bold?: boolean];
 
-function createGrid(rows: number): Cell[][] {
+export function createGrid(rows: number): Cell[][] {
   return Array.from({ length: rows }, () =>
     Array.from({ length: COLS }, () => ({ ch: " ", color: COLORS.text, bold: false })),
   );
 }
 
-function put(grid: Cell[][], row: number, col: number, text: string, color: string, bold = false): number {
+export function put(grid: Cell[][], row: number, col: number, text: string, color: string, bold = false): number {
   let c = col;
   for (const ch of Array.from(text)) {
     if (row >= 0 && row < grid.length && c >= 0 && c < COLS) {
@@ -86,12 +86,12 @@ function put(grid: Cell[][], row: number, col: number, text: string, color: stri
   return c;
 }
 
-function putRight(grid: Cell[][], row: number, endCol: number, text: string, color: string, bold = false): void {
+export function putRight(grid: Cell[][], row: number, endCol: number, text: string, color: string, bold = false): void {
   const length = Array.from(text).length;
   put(grid, row, endCol - length + 1, text, color, bold);
 }
 
-function putSegments(grid: Cell[][], row: number, col: number, segments: readonly Segment[]): number {
+export function putSegments(grid: Cell[][], row: number, col: number, segments: readonly Segment[]): number {
   let c = col;
   for (const [text, color, bold] of segments) {
     c = put(grid, row, c, text, color, bold ?? false);
@@ -99,7 +99,7 @@ function putSegments(grid: Cell[][], row: number, col: number, segments: readonl
   return c;
 }
 
-function escapeXml(text: string): string {
+export function escapeXml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -108,7 +108,7 @@ function escapeXml(text: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function drawFrame(grid: Cell[][], rightText: string): void {
+export function drawFrame(grid: Cell[][], rightText: string): void {
   const leftText = "capy usage";
   put(grid, 0, 0, "┌─ ", COLORS.frame);
   let c = put(grid, 0, 3, leftText, COLORS.title, true);
@@ -127,11 +127,12 @@ function drawFrame(grid: Cell[][], rightText: string): void {
   }
 }
 
-function renderGrid(
+export function renderGrid(
   grid: Cell[][],
   title: string,
   chartRows?: { from: number; to: number },
   extra?: { height: number; render: (top: number) => string[] },
+  overlay?: string[],
 ): string {
   const lines: string[] = [];
   let top = PAD_Y;
@@ -171,6 +172,7 @@ function renderGrid(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_WIDTH}" height="${height}" viewBox="0 0 ${SVG_WIDTH} ${height}" role="img" aria-label="${escapeXml(title)}">`,
     `<title>${escapeXml(title)}</title>`,
     `<rect width="${SVG_WIDTH}" height="${height}" fill="${COLORS.bg}"/>`,
+    ...(overlay ?? []),
     `<g font-family="${FONT_STACK}" font-size="${FONT_SIZE}" font-weight="400">`,
     ...lines,
     `</g>`,
@@ -189,7 +191,7 @@ function formatShare(share: number): string {
   return `${percent.toFixed(1).replace(/\.0$/, "")}%`;
 }
 
-function clipLabel(text: string, max: number): string {
+export function clipLabel(text: string, max: number): string {
   const chars = Array.from(text);
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : text;
 }
@@ -340,10 +342,28 @@ function sparkline(days: readonly DayUsage[], maxTokens: number): string {
     .join("");
 }
 
-export function renderUsageSvg(snapshot: UsageSnapshot): string {
+export interface UsageSvgOptions {
+  updatedAt?: Date | string | number;
+}
+
+const USAGE_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatUpdatedAt(value: Date | string | number | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const month = USAGE_MONTHS[date.getUTCMonth()] ?? "";
+  const hours = String(date.getUTCHours()).padStart(2, "0");
+  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${day} ${month} ${date.getUTCFullYear()} ${hours}:${minutes} UTC`;
+}
+
+export function renderUsageSvg(snapshot: UsageSnapshot, options: UsageSvgOptions = {}): string {
   const days = snapshot.days.slice(0, DAY_SLOTS);
   const grid = createGrid(ROWS);
-  drawFrame(grid, "last 7 days · UTC");
+  const updated = formatUpdatedAt(options.updatedAt);
+  drawFrame(grid, updated ? `last 7 days · updated ${updated}` : "last 7 days · UTC");
 
   const totalInput = days.reduce((sum, day) => sum + day.inputTokens, 0);
   const totalOutput = days.reduce((sum, day) => sum + day.outputTokens, 0);
@@ -442,9 +462,14 @@ export function renderUsageSvg(snapshot: UsageSnapshot): string {
   );
 }
 
-export function renderErrorSvg(message: string, detail?: string): string {
+export interface ErrorSvgOptions {
+  frameTitle?: string;
+  titlePrefix?: string;
+}
+
+export function renderErrorSvg(message: string, detail?: string, options: ErrorSvgOptions = {}): string {
   const grid = createGrid(5);
-  drawFrame(grid, "error");
+  drawFrame(grid, options.frameTitle ?? "error");
 
   const clip = (text: string, max: number): string => {
     const chars = Array.from(text);
@@ -459,5 +484,5 @@ export function renderErrorSvg(message: string, detail?: string): string {
     put(grid, 3, 8, clip(detail, 58), COLORS.muted);
   }
 
-  return renderGrid(grid, `Capy usage error: ${message}`);
+  return renderGrid(grid, `${options.titlePrefix ?? "Capy usage error"}: ${message}`);
 }

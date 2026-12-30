@@ -1,11 +1,16 @@
 import { CAPY_API_DEFAULT_BASE, CapyApiError, fetchDailyUsage, fetchModelUsage } from "./usage.ts";
+import { GitHubApiError, fetchGitHubSnapshot } from "./github.ts";
 import { renderErrorSvg, renderUsageSvg } from "./svg.ts";
+import { renderNeofetchSvg } from "./neofetch.ts";
 
 export interface Env {
   CAPY_API_KEY?: string;
   CAPY_API_BASE?: string;
   CACHE_MAX_AGE_SECONDS?: string;
   CACHE_STALE_SECONDS?: string;
+  GITHUB_USER?: string;
+  GITHUB_TOKEN?: string;
+  GITHUB_API_BASE?: string;
 }
 
 export interface HandlerDeps {
@@ -14,12 +19,15 @@ export interface HandlerDeps {
   cache?: Cache;
 }
 
-interface UsageResult {
+type EndpointKind = "usage" | "neofetch";
+
+interface SvgResult {
   svg: string;
   generatedAt: number;
 }
 
 interface SvgResponseOptions {
+  kind?: EndpointKind;
   status: number;
   cacheControl: string;
   generatedAt?: number | string;
@@ -35,9 +43,11 @@ const STALE_FALLBACK_MAX_AGE_SECONDS = 60;
 const STALE_FALLBACK_WINDOW_SECONDS = 300;
 const ERROR_CACHE_MAX_AGE_SECONDS = 30;
 const ERROR_CACHE_WINDOW_SECONDS = 300;
-const BACKUP_CACHE_PATH = "/__capy-usage/last-good-v1";
+const USAGE_BACKUP_PATH = "/__capy-usage/last-good-v1";
+const NEOFETCH_BACKUP_PATH = "/__capy-neofetch/last-good-v1";
 
-let inflight: Promise<UsageResult> | null = null;
+let usageInflight: Promise<SvgResult> | null = null;
+let neofetchInflight: Promise<SvgResult> | null = null;
 
 function parseSeconds(raw: string | undefined, fallback: number, min: number, max: number): number {
   if (raw === undefined || raw.trim() === "") return fallback;
@@ -46,30 +56,42 @@ function parseSeconds(raw: string | undefined, fallback: number, min: number, ma
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
-function backupKey(url: URL): Request {
-  return new Request(new URL(BACKUP_CACHE_PATH, url.origin).toString(), { method: "GET" });
+function headerPrefix(kind: EndpointKind): string {
+  return kind === "neofetch" ? "X-Neofetch" : "X-Usage";
 }
 
-async function readBackup(cache: Cache | undefined, url: URL): Promise<Response | null> {
+function backupKey(url: URL, path: string): Request {
+  return new Request(new URL(path, url.origin).toString(), { method: "GET" });
+}
+
+async function readBackup(cache: Cache | undefined, url: URL, path: string): Promise<Response | null> {
   if (!cache) return null;
   try {
-    return (await cache.match(backupKey(url))) ?? null;
+    return (await cache.match(backupKey(url, path))) ?? null;
   } catch {
     return null;
   }
 }
 
-async function writeBackup(cache: Cache | undefined, url: URL, svg: string, generatedAt: number, ttlSeconds: number): Promise<void> {
+async function writeBackup(
+  cache: Cache | undefined,
+  url: URL,
+  path: string,
+  svg: string,
+  generatedAt: number,
+  ttlSeconds: number,
+  kind: EndpointKind,
+): Promise<void> {
   if (!cache) return;
   try {
     await cache.put(
-      backupKey(url),
+      backupKey(url, path),
       new Response(svg, {
         status: 200,
         headers: {
           "Content-Type": SVG_CONTENT_TYPE,
           "Cache-Control": `public, max-age=${ttlSeconds}`,
-          "X-Usage-Generated-At": new Date(generatedAt).toISOString(),
+          [`${headerPrefix(kind)}-Generated-At`]: new Date(generatedAt).toISOString(),
         },
       }),
     );
@@ -78,9 +100,9 @@ async function writeBackup(cache: Cache | undefined, url: URL, svg: string, gene
   }
 }
 
-async function loadUsage(apiKey: string, apiBase: string, now: Date, fetchImpl: typeof fetch): Promise<UsageResult> {
-  if (inflight) return inflight;
-  let run: Promise<UsageResult>;
+async function loadUsage(apiKey: string, apiBase: string, now: Date, fetchImpl: typeof fetch): Promise<SvgResult> {
+  if (usageInflight) return usageInflight;
+  let run: Promise<SvgResult>;
   run = (async () => {
     const [snapshot, models] = await Promise.all([
       fetchDailyUsage({ apiKey, baseUrl: apiBase, now, fetchImpl }),
@@ -92,15 +114,35 @@ async function loadUsage(apiKey: string, apiBase: string, now: Date, fetchImpl: 
         return [];
       }),
     ]);
-    return { svg: renderUsageSvg({ ...snapshot, models }), generatedAt: now.getTime() };
+    return { svg: renderUsageSvg({ ...snapshot, models }, { updatedAt: now }), generatedAt: now.getTime() };
   })().finally(() => {
-    if (inflight === run) inflight = null;
+    if (usageInflight === run) usageInflight = null;
   });
-  inflight = run;
+  usageInflight = run;
+  return run;
+}
+
+async function loadNeofetch(env: Env, now: Date, fetchImpl: typeof fetch): Promise<SvgResult> {
+  if (neofetchInflight) return neofetchInflight;
+  let run: Promise<SvgResult>;
+  run = (async () => {
+    const snapshot = await fetchGitHubSnapshot({
+      user: env.GITHUB_USER,
+      token: env.GITHUB_TOKEN,
+      apiBase: env.GITHUB_API_BASE,
+      fetchImpl,
+    });
+    return { svg: renderNeofetchSvg(snapshot), generatedAt: now.getTime() };
+  })().finally(() => {
+    if (neofetchInflight === run) neofetchInflight = null;
+  });
+  neofetchInflight = run;
   return run;
 }
 
 function buildSvgResponse(request: Request, svg: string, options: SvgResponseOptions): Response {
+  const kind = options.kind ?? "usage";
+  const prefix = headerPrefix(kind);
   const headers = new Headers({
     "Content-Type": SVG_CONTENT_TYPE,
     "Cache-Control": options.cacheControl,
@@ -110,10 +152,10 @@ function buildSvgResponse(request: Request, svg: string, options: SvgResponseOpt
   if (options.generatedAt !== undefined) {
     const iso =
       typeof options.generatedAt === "number" ? new Date(options.generatedAt).toISOString() : options.generatedAt;
-    headers.set("X-Usage-Generated-At", iso);
+    headers.set(`${prefix}-Generated-At`, iso);
   }
-  if (options.stale) headers.set("X-Usage-Stale", "1");
-  if (options.error) headers.set("X-Usage-Error", "1");
+  if (options.stale) headers.set(`${prefix}-Stale`, "1");
+  if (options.error) headers.set(`${prefix}-Error`, "1");
 
   if (options.etag) {
     headers.set("ETag", options.etag);
@@ -134,6 +176,56 @@ function buildSvgResponse(request: Request, svg: string, options: SvgResponseOpt
   return new Response(svg, { status: options.status, headers });
 }
 
+async function serveCachedSvg(
+  kind: EndpointKind,
+  request: Request,
+  url: URL,
+  cache: Cache,
+  ctx: ExecutionContext,
+  load: () => Promise<SvgResult>,
+  backupPath: string,
+  maxAge: number,
+  staleWindow: number,
+  errorMessage: string,
+  errorDetail: (error: unknown) => string,
+): Promise<Response> {
+  const prefix = headerPrefix(kind);
+  try {
+    const result = await load();
+    ctx.waitUntil(writeBackup(cache, url, backupPath, result.svg, result.generatedAt, staleWindow, kind));
+    return buildSvgResponse(request, result.svg, {
+      kind,
+      status: 200,
+      cacheControl: `public, max-age=${maxAge}, stale-while-revalidate=${staleWindow}`,
+      generatedAt: result.generatedAt,
+      etag: `W/"capy-${kind}-${result.generatedAt}"`,
+    });
+  } catch (error) {
+    console.error(`capy-worker: failed to refresh ${kind}:`, error instanceof Error ? error.message : String(error));
+    const backup = await readBackup(cache, url, backupPath);
+    if (backup) {
+      const svg = await backup.text();
+      return buildSvgResponse(request, svg, {
+        kind,
+        status: 200,
+        cacheControl: `public, max-age=${STALE_FALLBACK_MAX_AGE_SECONDS}, stale-while-revalidate=${STALE_FALLBACK_WINDOW_SECONDS}`,
+        generatedAt: backup.headers.get(`${prefix}-Generated-At`) ?? undefined,
+        stale: true,
+      });
+    }
+    const errorOptions =
+      kind === "neofetch"
+        ? { frameTitle: "neofetch", titlePrefix: "GitHub neofetch error" }
+        : { frameTitle: "error", titlePrefix: "Capy usage error" };
+    return buildSvgResponse(request, renderErrorSvg(errorMessage, errorDetail(error), errorOptions), {
+      kind,
+      status: 200,
+      cacheControl: `public, max-age=${ERROR_CACHE_MAX_AGE_SECONDS}, stale-while-revalidate=${ERROR_CACHE_WINDOW_SECONDS}`,
+      error: true,
+    });
+  }
+}
+
 export async function handleRequest(
   request: Request,
   env: Env,
@@ -150,11 +242,38 @@ export async function handleRequest(
     });
   }
 
-  if (url.pathname !== "/" && url.pathname !== "/usage" && url.pathname !== "/usage.svg") {
+  const isUsagePath = url.pathname === "/" || url.pathname === "/usage" || url.pathname === "/usage.svg";
+  const isNeofetchPath = url.pathname === "/neofetch" || url.pathname === "/neofetch.svg";
+  if (!isUsagePath && !isNeofetchPath) {
     return new Response("Not Found\n", {
       status: 404,
       headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
     });
+  }
+
+  const maxAge = parseSeconds(env.CACHE_MAX_AGE_SECONDS, DEFAULT_MAX_AGE_SECONDS, 30, 86_400);
+  const staleWindow = Math.max(maxAge, parseSeconds(env.CACHE_STALE_SECONDS, DEFAULT_STALE_SECONDS, 60, 604_800));
+  const cache = deps.cache ?? caches.default;
+  const now = deps.now?.() ?? new Date();
+  const fetchImpl = deps.fetchImpl ?? fetch;
+
+  if (isNeofetchPath) {
+    return serveCachedSvg(
+      "neofetch",
+      request,
+      url,
+      cache,
+      ctx,
+      () => loadNeofetch(env, now, fetchImpl),
+      NEOFETCH_BACKUP_PATH,
+      maxAge,
+      staleWindow,
+      "github profile is temporarily unavailable",
+      (error) =>
+        error instanceof GitHubApiError
+          ? `GitHub API returned ${error.status}`
+          : "No cached snapshot is available yet",
+    );
   }
 
   if (!env.CAPY_API_KEY) {
@@ -165,44 +284,23 @@ export async function handleRequest(
     );
   }
 
-  const maxAge = parseSeconds(env.CACHE_MAX_AGE_SECONDS, DEFAULT_MAX_AGE_SECONDS, 30, 86_400);
-  const staleWindow = Math.max(maxAge, parseSeconds(env.CACHE_STALE_SECONDS, DEFAULT_STALE_SECONDS, 60, 604_800));
-  const cache = deps.cache ?? caches.default;
-  const now = deps.now?.() ?? new Date();
-  const fetchImpl = deps.fetchImpl ?? fetch;
   const apiBase = env.CAPY_API_BASE || CAPY_API_DEFAULT_BASE;
-
-  try {
-    const result = await loadUsage(env.CAPY_API_KEY, apiBase, now, fetchImpl);
-    ctx.waitUntil(writeBackup(cache, url, result.svg, result.generatedAt, staleWindow));
-    return buildSvgResponse(request, result.svg, {
-      status: 200,
-      cacheControl: `public, max-age=${maxAge}, stale-while-revalidate=${staleWindow}`,
-      generatedAt: result.generatedAt,
-      etag: `W/"capy-usage-${result.generatedAt}"`,
-    });
-  } catch (error) {
-    console.error("capy-usage: failed to refresh usage:", error instanceof Error ? error.message : String(error));
-    const backup = await readBackup(cache, url);
-    if (backup) {
-      const svg = await backup.text();
-      return buildSvgResponse(request, svg, {
-        status: 200,
-        cacheControl: `public, max-age=${STALE_FALLBACK_MAX_AGE_SECONDS}, stale-while-revalidate=${STALE_FALLBACK_WINDOW_SECONDS}`,
-        generatedAt: backup.headers.get("X-Usage-Generated-At") ?? undefined,
-        stale: true,
-      });
-    }
-    const detail =
+  return serveCachedSvg(
+    "usage",
+    request,
+    url,
+    cache,
+    ctx,
+    () => loadUsage(env.CAPY_API_KEY!, apiBase, now, fetchImpl),
+    USAGE_BACKUP_PATH,
+    maxAge,
+    staleWindow,
+    "usage is temporarily unavailable",
+    (error) =>
       error instanceof CapyApiError
         ? `Capy API returned ${error.status}`
-        : "No cached snapshot is available yet";
-    return buildSvgResponse(request, renderErrorSvg("usage is temporarily unavailable", detail), {
-      status: 200,
-      cacheControl: `public, max-age=${ERROR_CACHE_MAX_AGE_SECONDS}, stale-while-revalidate=${ERROR_CACHE_WINDOW_SECONDS}`,
-      error: true,
-    });
-  }
+        : "No cached snapshot is available yet",
+  );
 }
 
 export default {

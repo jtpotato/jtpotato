@@ -45,6 +45,11 @@ test("renderUsageSvg renders a self-contained text-mode terminal graph", () => {
   assert.doesNotMatch(svg, /<path|<polyline|<circle|<line/i);
 });
 
+test("renderUsageSvg shows when the image was updated in UTC", () => {
+  const svg = renderUsageSvg(sampleSnapshot(), { updatedAt: new Date("2026-12-30T02:05:00.000Z") });
+  assert.match(svg, /last 7 days · updated 30 Dec 2026 02:05 UTC/);
+});
+
 test("renderUsageSvg handles zero usage without throwing", () => {
   const window = usageWindow(new Date("2026-12-30T05:00:00.000Z"));
   const svg = renderUsageSvg({

@@ -15,5 +15,8 @@
     "@types/node": "^24.0.0",
     "typescript": "^5.9.3",
     "wrangler": "^4.177.0"
+  },
+  "dependencies": {
+    "jpeg-js": "^0.4.4"
   }
 }
