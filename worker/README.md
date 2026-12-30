@@ -5,7 +5,7 @@ A tiny Cloudflare Worker that pulls token usage from the official Capy API
 box-drawing frame, monospace text, block-character bars, a sparkline, and summary
 lines. The daily graph is made of text characters. Beneath it, a Voronoi treemap
 of plain polygons shows the model mix, with each model's area proportional to its
-share of input + output tokens over the same window (from `GET /api/v1/usage`).
+share of input + output tokens over the same window (from `groupBy=item` usage rows).
 
 - Endpoints: `GET /`, `/usage`, `/usage.svg` (also `HEAD`). Anything else is `404`; other methods are `405`.
 - Data: daily UTC buckets, 7 days ending today. Total tokens = `inputTokens + outputTokens`; cache read tokens are shown separately.
@@ -137,17 +137,18 @@ GET https://api.capy.ai/api/v1/usage/series
   &granularity=day&limit=1000
 Authorization: Bearer <CAPY_API_KEY>
 
-GET https://api.capy.ai/api/v1/usage
+GET https://api.capy.ai/api/v1/usage/series
   ?from=<start of 6 days ago, UTC>&to=<start of tomorrow, UTC>
+  &granularity=day&groupBy=item&limit=1000
 Authorization: Bearer <CAPY_API_KEY>
 ```
 
 It follows `cursor` pages until `cursor` is null (with a page cap and cursor loop
 guard), sums `tokens.inputTokens`, `tokens.outputTokens`, `tokens.cacheReadTokens`,
 and `tokens.cacheWriteTokens` per `start` day, and fills days with no rows as zero.
-The report endpoint supplies per-model token totals; the treemap uses
-`inputTokens + outputTokens` per model and falls back to the daily graph alone if
-that request fails. A `429`, `503`, or 5xx gets one short retry; `401` and other
+The item-grouped series supplies the `itemType=llm` rows for the model treemap; it
+uses `inputTokens + outputTokens` per model and falls back to the daily graph alone
+if that request fails. A `429`, `503`, or 5xx gets one short retry; `401` and other
 errors fail immediately.
 
 Because buckets are UTC days, a Melbourne day boundary falls in the middle of a

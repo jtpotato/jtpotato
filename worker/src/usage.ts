@@ -64,16 +64,16 @@ interface ApiUsagePage {
 }
 
 interface ApiModelUsageRow {
-  model?: unknown;
-  label?: unknown;
+  dimensions?: {
+    itemType?: unknown;
+    itemId?: unknown;
+    model?: unknown;
+    label?: unknown;
+  };
   tokens?: {
     inputTokens?: unknown;
     outputTokens?: unknown;
   };
-}
-
-interface ApiUsageReport {
-  models?: unknown;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -224,28 +224,50 @@ export async function fetchModelUsage(options: FetchUsageOptions): Promise<Model
   }
 
   const window = usageWindow(now, days);
-  const endpoint = `${baseUrl.replace(/\/+$/, "")}/usage`;
-  const url = new URL(endpoint);
-  url.searchParams.set("from", window.from.toISOString());
-  url.searchParams.set("to", window.to.toISOString());
-
-  const payload = (await fetchApiJson(url, apiKey, fetchImpl, retryDelayMs)) as ApiUsageReport;
-  const rows = Array.isArray(payload.models) ? payload.models : [];
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/usage/series`;
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
   const byModel = new Map<string, ModelUsage>();
 
-  for (const raw of rows) {
-    const row = raw as ApiModelUsageRow;
-    if (typeof row.model !== "string" || row.model.length === 0) continue;
-    const tokens = row.tokens ?? {};
-    const total = toTokenCount(tokens.inputTokens) + toTokenCount(tokens.outputTokens);
-    if (total <= 0) continue;
-    const label = typeof row.label === "string" && row.label.length > 0 ? row.label : row.model;
-    const existing = byModel.get(row.model);
-    if (existing) {
-      existing.tokens += total;
-    } else {
-      byModel.set(row.model, { model: row.model, label, tokens: total });
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const url = new URL(endpoint);
+    url.searchParams.set("from", window.from.toISOString());
+    url.searchParams.set("to", window.to.toISOString());
+    url.searchParams.set("granularity", "day");
+    url.searchParams.set("groupBy", "item");
+    url.searchParams.set("limit", "1000");
+    if (cursor) url.searchParams.set("cursor", cursor);
+
+    const payload = (await fetchApiJson(url, apiKey, fetchImpl, retryDelayMs)) as ApiUsagePage;
+    const items = Array.isArray(payload.items) ? payload.items : [];
+
+    for (const raw of items) {
+      const row = raw as ApiModelUsageRow;
+      const dimensions = row.dimensions;
+      if (!dimensions || dimensions.itemType !== "llm") continue;
+      const model =
+        typeof dimensions.model === "string" && dimensions.model.length > 0
+          ? dimensions.model
+          : typeof dimensions.itemId === "string"
+            ? dimensions.itemId
+            : undefined;
+      if (!model) continue;
+      const tokens = row.tokens ?? {};
+      const total = toTokenCount(tokens.inputTokens) + toTokenCount(tokens.outputTokens);
+      if (total <= 0) continue;
+      const label = typeof dimensions.label === "string" && dimensions.label.length > 0 ? dimensions.label : model;
+      const existing = byModel.get(model);
+      if (existing) {
+        existing.tokens += total;
+      } else {
+        byModel.set(model, { model, label, tokens: total });
+      }
     }
+
+    const nextCursor = typeof payload.cursor === "string" && payload.cursor.length > 0 ? payload.cursor : null;
+    if (!nextCursor || seenCursors.has(nextCursor)) break;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
   }
 
   return [...byModel.values()].sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));

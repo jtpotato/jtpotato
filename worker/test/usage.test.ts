@@ -117,19 +117,41 @@ test("fetchDailyUsage requests the official series endpoint and follows cursors"
   });
 });
 
-test("fetchModelUsage requests the usage report and sums tokens per model", async () => {
+test("fetchModelUsage groups usage by item and sums tokens per model", async () => {
   const calls: { url: URL; authorization: string | null }[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
     calls.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
     return new Response(
       JSON.stringify({
-        models: [
-          { model: "model-b", label: "Model B", tokens: { inputTokens: 2000, outputTokens: 100 } },
-          { model: "model-a", label: "Model A", tokens: { inputTokens: 1000, outputTokens: 50 } },
-          { model: "model-a", label: "", tokens: { inputTokens: 500, outputTokens: 0 } },
-          { model: "model-zero", label: "Zero", tokens: { inputTokens: 0, outputTokens: 0 } },
+        items: [
+          {
+            start: "2026-12-24T00:00:00.000Z",
+            dimensions: { itemType: "llm", itemId: "model-b", model: "model-b", label: "Model B" },
+            tokens: { inputTokens: 2000, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          },
+          {
+            start: "2026-12-25T00:00:00.000Z",
+            dimensions: { itemType: "llm", itemId: "model-a", model: "model-a", label: "Model A" },
+            tokens: { inputTokens: 1000, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          },
+          {
+            start: "2026-12-25T00:00:00.000Z",
+            dimensions: { itemType: "llm", itemId: "model-a", model: "model-a", label: "Model A" },
+            tokens: { inputTokens: 500, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          },
+          {
+            start: "2026-12-25T00:00:00.000Z",
+            dimensions: { itemType: "machine", itemId: "large", model: null, label: "Large" },
+            tokens: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          },
+          {
+            start: "2026-12-25T00:00:00.000Z",
+            dimensions: { itemType: "llm", itemId: "model-zero", model: "model-zero", label: "Zero" },
+            tokens: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          },
         ],
+        cursor: null,
       }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
@@ -142,10 +164,12 @@ test("fetchModelUsage requests the usage report and sums tokens per model", asyn
   });
 
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]!.url.origin + calls[0]!.url.pathname, "https://api.capy.ai/api/v1/usage");
+  assert.equal(calls[0]!.url.origin + calls[0]!.url.pathname, "https://api.capy.ai/api/v1/usage/series");
   assert.equal(calls[0]!.authorization, "Bearer capy_test_key");
   assert.equal(calls[0]!.url.searchParams.get("from"), "2026-12-24T00:00:00.000Z");
   assert.equal(calls[0]!.url.searchParams.get("to"), "2026-12-31T00:00:00.000Z");
+  assert.equal(calls[0]!.url.searchParams.get("granularity"), "day");
+  assert.equal(calls[0]!.url.searchParams.get("groupBy"), "item");
   assert.deepEqual(models, [
     { model: "model-b", label: "Model B", tokens: 2100 },
     { model: "model-a", label: "Model A", tokens: 1550 },
