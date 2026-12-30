@@ -12,6 +12,7 @@ See [my website](https://jtpotato.com/)!
 
 ## Working On
 - [jtpotato/video](https://github.com/jtpotato/video), a fast, agent-friendly motion graphics tool
+- [choreo-viewer](https://github.com/jtpotato/choreo-viewer), a video player with beat alignment and section looping that's better than anything else I've used
 
 <img src="https://jtpotato-readme-worker.jtpotatodev.workers.dev/usage.svg" width="100%"></img>
 
