@@ -13,6 +13,8 @@ See [my website](https://jtpotato.com/)!
 ## Working On
 - [jtpotato/video](https://github.com/jtpotato/video), a fast, agent-friendly motion graphics tool
 
+<img src="https://capy-usage-tui.jtpotatodev.workers.dev/usage.svg" width="100%"></img>
+
 ## Things I've Learned
 > More like badges I've found...
 
