@@ -15,8 +15,9 @@ A tiny Cloudflare Worker that renders two TUI-style SVGs for a README:
   line. The output shows the GitHub profile avatar rasterised into a 36×36 pixel
   mosaic, alongside GitHub profile stats (name, location, website, join date, repos,
   gists, followers, following, total stars, top repo, top language, all-time
-  commits, and lines added/removed across merged pull requests). It reads public
-  GitHub data, so it works without any Capy key.
+  commits, and lines added/removed across merged pull requests), split into two
+  columns when there are enough stats. It reads public GitHub data, so it works
+  without any Capy key.
 
 - Endpoints: `GET /`, `/usage`, `/usage.svg` (Capy usage) and `/neofetch`, `/neofetch.svg` (GitHub neofetch); all also answer `HEAD`. Anything else is `404`; other methods are `405`.
 - Data: usage uses daily UTC buckets, 7 days ending today. Total tokens = `inputTokens + outputTokens`; cache read tokens are shown separately. Neofetch uses `GET /users/{user}`, `GET /users/{user}/repos`, and the avatar image.
@@ -86,8 +87,8 @@ and an `X-Usage-Generated-At` (or `X-Neofetch-Generated-At`) header.
 Once deployed, put the image URL in a README (or anywhere else that accepts an image):
 
 ```html
-<img src="https://jtpotato-readme-worker.<your-subdomain>.workers.dev/usage.svg" alt="Capy token usage over the last 7 days" width="676" />
-<img src="https://jtpotato-readme-worker.<your-subdomain>.workers.dev/neofetch.svg" alt="GitHub profile as neofetch output" width="676" />
+<img src="https://jtpotato-readme-worker.<your-subdomain>.workers.dev/usage.svg" alt="Capy token usage over the last 7 days" width="1120" />
+<img src="https://jtpotato-readme-worker.<your-subdomain>.workers.dev/neofetch.svg" alt="GitHub profile as neofetch output" width="1120" />
 ```
 
 GitHub's image proxy (camo) and browsers cache the image too, which cuts requests

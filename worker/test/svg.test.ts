@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { renderErrorSvg, renderUsageSvg } from "../src/svg.ts";
+import { SVG_WIDTH, renderErrorSvg, renderUsageSvg } from "../src/svg.ts";
 import { usageWindow, type UsageSnapshot } from "../src/usage.ts";
 
 function sampleSnapshot(): UsageSnapshot {
@@ -29,6 +29,7 @@ test("renderUsageSvg renders a self-contained text-mode terminal graph", () => {
   const svg = renderUsageSvg(sampleSnapshot());
 
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svg, new RegExp(`<svg[^>]*width="${SVG_WIDTH}"`));
   assert.match(svg, /role="img"/);
   assert.match(svg, /capy usage/);
   assert.match(svg, /last 7 days · UTC/);

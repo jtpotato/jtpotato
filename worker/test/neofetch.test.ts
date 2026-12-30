@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { fallbackIdenticon, type AvatarPixels } from "../src/avatar.ts";
 import type { GitHubSnapshot } from "../src/github.ts";
 import { renderNeofetchSvg } from "../src/neofetch.ts";
+import { SVG_WIDTH } from "../src/svg.ts";
 
 function patternedAvatar(size = 36): AvatarPixels {
   const pixels = new Uint8Array(size * size * 3);
@@ -60,6 +61,7 @@ test("renderNeofetchSvg renders a terminal window with a neofetch command and pr
   const text = textContent(svg);
 
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svg, new RegExp(`<svg[^>]*width="${SVG_WIDTH}"`));
   assert.match(svg, /role="img"/);
   assert.match(svg, /shape-rendering="crispEdges"/);
   assert.match(text, /jtpotato@macbook ~ % neofetch/);

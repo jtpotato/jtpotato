@@ -2,8 +2,8 @@ import type { AvatarPixels } from "./avatar.ts";
 import { AVATAR_SIZE } from "./avatar.ts";
 import type { GitHubSnapshot } from "./github.ts";
 import {
+  CHAR_WIDTH,
   COLORS,
-  FONT_SIZE,
   LINE_HEIGHT,
   PAD_X,
   PAD_Y,
@@ -15,12 +15,14 @@ import {
   type Segment,
 } from "./svg.ts";
 
-const CHAR_WIDTH = FONT_SIZE * 0.6;
 const AVATAR_START_COL = 3;
 const AVATAR_TOP_ROW = 2;
 const AVATAR_PIXEL = 8;
-const STATS_COL = 37;
-const STATS_MAX_CHARS = 31;
+const STATS_COL = 38;
+const STATS_MAX_CHARS = 36;
+const STATS_COL_GAP = 4;
+const STATS_COL_B = STATS_COL + STATS_MAX_CHARS + STATS_COL_GAP;
+const STATS_TWO_COL_MIN = 9;
 const PROMPT_PATH = "~";
 const PROMPT_BLUE = "#58a6ff";
 const NEOFETCH_ACCENTS = ["#7ee787", "#58a6ff", "#bc8cff", "#f0883e", "#39c5cf", "#e3b341", "#f778ba"] as const;
@@ -145,7 +147,14 @@ export function renderNeofetchSvg(snapshot: GitHubSnapshot): string {
   const login = profile.login;
   const stats = buildStats(snapshot);
   const avatarHeight = AVATAR_SIZE * AVATAR_PIXEL;
-  const outputRows = Math.max(Math.ceil(avatarHeight / LINE_HEIGHT), 2 + stats.lines.length);
+  const useTwoColumns = stats.lines.length >= STATS_TWO_COL_MIN;
+  const splitIndex = useTwoColumns ? Math.ceil(stats.lines.length / 2) : stats.lines.length;
+  const columnALines = stats.lines.slice(0, splitIndex);
+  const columnBLines = stats.lines.slice(splitIndex);
+  const outputRows = Math.max(
+    Math.ceil(avatarHeight / LINE_HEIGHT),
+    2 + Math.max(columnALines.length, columnBLines.length),
+  );
   const promptRow = AVATAR_TOP_ROW + outputRows + 1;
   const grid = createGrid(promptRow + 1);
 
@@ -163,7 +172,10 @@ export function renderNeofetchSvg(snapshot: GitHubSnapshot): string {
     const accent = NEOFETCH_ACCENTS[index % NEOFETCH_ACCENTS.length]!;
     const keyText = `${line.key}: `;
     const value = clipLabel(line.value, Math.max(0, STATS_MAX_CHARS - Array.from(keyText).length));
-    putSegments(grid, AVATAR_TOP_ROW + 2 + index, STATS_COL, [
+    const isSecondColumn = index >= splitIndex;
+    const col = isSecondColumn ? STATS_COL_B : STATS_COL;
+    const row = AVATAR_TOP_ROW + 2 + (isSecondColumn ? index - splitIndex : index);
+    putSegments(grid, row, col, [
       [keyText, accent, true],
       [value, COLORS.text],
     ]);

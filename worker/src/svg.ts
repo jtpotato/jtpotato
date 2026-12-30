@@ -1,22 +1,25 @@
 import { polygonCentroid, voronoiTreemap, type TreemapPoint } from "./treemap.ts";
 import { dateShort, formatTokens, niceMax, weekdayShort, type DayUsage, type UsageSnapshot } from "./usage.ts";
 
-export const COLS = 70;
+export const COLS = 120;
 const CHART_ROW_START = 2;
 const CHART_ROWS = 12;
 const ROWS = 21;
 const DAY_SLOTS = 7;
-const BAR_WIDTH = 5;
-const SLOT_WIDTH = 8;
-const PLOT_START_COL = 12;
+const BAR_WIDTH = 11;
+const SLOT_WIDTH = 15;
+const BAR_CENTER_OFFSET = Math.floor(BAR_WIDTH / 2);
+const LABEL_OFFSET = Math.floor((BAR_WIDTH - 3) / 2);
+const PLOT_START_COL = 14;
 const AXIS_COL = 10;
 const LABEL_END_COL = 7;
 
 export const FONT_SIZE = 15;
 export const LINE_HEIGHT = 20;
+export const CHAR_WIDTH = FONT_SIZE * 0.6;
 export const PAD_X = 20;
 export const PAD_Y = 20;
-export const SVG_WIDTH = 676;
+export const SVG_WIDTH = Math.round(PAD_X * 2 + COLS * CHAR_WIDTH);
 const TREEMAP_WIDTH = SVG_WIDTH - PAD_X * 2;
 const TREEMAP_HEIGHT = 180;
 const TREEMAP_GAP = 8;
@@ -403,7 +406,8 @@ export function renderUsageSvg(snapshot: UsageSnapshot, options: UsageSvgOptions
   put(grid, baselineRow, AXIS_COL + 1, "─", COLORS.axis);
   for (let col = PLOT_START_COL; col < COLS - 1; col++) {
     const offset = col - PLOT_START_COL;
-    const isTick = offset % SLOT_WIDTH === 2 && offset <= (DAY_SLOTS - 1) * SLOT_WIDTH + 2;
+    const isTick =
+      offset % SLOT_WIDTH === BAR_CENTER_OFFSET && offset <= (DAY_SLOTS - 1) * SLOT_WIDTH + BAR_CENTER_OFFSET;
     put(grid, baselineRow, col, isTick ? "┬" : "─", COLORS.axis);
   }
 
@@ -414,7 +418,7 @@ export function renderUsageSvg(snapshot: UsageSnapshot, options: UsageSvgOptions
     put(
       grid,
       labelsRow,
-      PLOT_START_COL + 1 + slot * SLOT_WIDTH,
+      PLOT_START_COL + LABEL_OFFSET + slot * SLOT_WIDTH,
       weekdayShort(day.date),
       isToday ? COLORS.text : COLORS.label,
       isToday,
