@@ -42,7 +42,7 @@ function polygonArea(polygon: readonly TreemapPoint[]): number {
   return Math.abs(sum) / 2;
 }
 
-function polygonCentroid(polygon: readonly TreemapPoint[]): TreemapPoint | null {
+export function polygonCentroid(polygon: readonly TreemapPoint[]): TreemapPoint | null {
   let twiceArea = 0;
   let cx = 0;
   let cy = 0;

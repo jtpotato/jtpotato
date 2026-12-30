@@ -39,6 +39,7 @@ test("renderUsageSvg renders a self-contained text-mode terminal graph", () => {
   assert.match(svg, /[┌┐└┘│┤┼┬]/);
   assert.match(svg, /spark/);
   assert.match(svg, /<polygon /);
+  assert.match(svg, /Model A · 60%/);
   assert.doesNotMatch(svg, /<script/i);
   assert.doesNotMatch(svg, /href=/i);
   assert.doesNotMatch(svg, /<path|<polyline|<circle|<line/i);
@@ -104,6 +105,31 @@ test("renderUsageSvg sizes model treemap polygons by token share", () => {
   assert.ok(Math.abs(areas[0]! / totalArea - 0.6) < 0.01);
   assert.ok(Math.abs(areas[1]! / totalArea - 0.3) < 0.01);
   assert.ok(Math.abs(areas[2]! / totalArea - 0.1) < 0.01);
+  assert.match(svg, /Model A/);
+  assert.match(svg, /Model B/);
+  assert.match(svg, /Model C/);
+});
+
+test("renderUsageSvg adds a legend for model polygons too small for labels", () => {
+  const window = usageWindow(new Date("2026-12-30T05:00:00.000Z"));
+  const svg = renderUsageSvg({
+    from: window.from.toISOString(),
+    to: window.to.toISOString(),
+    days: window.dates.map((date) => ({
+      date,
+      inputTokens: 1000,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    })),
+    models: [
+      { model: "model-a", label: "Model A", tokens: 1_000_000 },
+      { model: "model-tiny", label: "Model Tiny", tokens: 1 },
+    ],
+  });
+
+  assert.equal([...svg.matchAll(/<polygon /g)].length, 2);
+  assert.match(svg, /Model Tiny &lt;0\.1%/);
 });
 
 test("renderErrorSvg escapes untrusted text", () => {

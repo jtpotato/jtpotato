@@ -4,8 +4,10 @@ A tiny Cloudflare Worker that pulls token usage from the official Capy API
 (`GET /api/v1/usage/series`) and renders the last 7 UTC days as a TUI-style SVG:
 box-drawing frame, monospace text, block-character bars, a sparkline, and summary
 lines. The daily graph is made of text characters. Beneath it, a Voronoi treemap
-of plain polygons shows the model mix, with each model's area proportional to its
-share of input + output tokens over the same window (from `groupBy=item` usage rows).
+of polygons shows the model mix, with each model's area proportional to its share
+of input + output tokens over the same window (from `groupBy=item` usage rows).
+Polygons carry monospace model labels and percentages where they fit, with a
+compact swatch legend for cells too small for text.
 
 - Endpoints: `GET /`, `/usage`, `/usage.svg` (also `HEAD`). Anything else is `404`; other methods are `405`.
 - Data: daily UTC buckets, 7 days ending today. Total tokens = `inputTokens + outputTokens`; cache read tokens are shown separately.

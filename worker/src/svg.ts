@@ -1,4 +1,4 @@
-import { voronoiTreemap } from "./treemap.ts";
+import { polygonCentroid, voronoiTreemap, type TreemapPoint } from "./treemap.ts";
 import { dateShort, formatTokens, niceMax, weekdayShort, type DayUsage, type UsageSnapshot } from "./usage.ts";
 
 const COLS = 70;
@@ -20,6 +20,14 @@ const SVG_WIDTH = 676;
 const TREEMAP_WIDTH = SVG_WIDTH - PAD_X * 2;
 const TREEMAP_HEIGHT = 180;
 const TREEMAP_GAP = 8;
+const MODEL_LABEL_FONT_SIZE = 13;
+const MODEL_LABEL_CHAR_WIDTH = 7.8;
+const MODEL_LABEL_PADDING = 6;
+const LEGEND_FONT_SIZE = 12;
+const LEGEND_CHAR_WIDTH = 7.2;
+const LEGEND_ROW_HEIGHT = 16;
+const LEGEND_ITEM_GAP = 18;
+const LEGEND_TOP_GAP = 10;
 
 const FONT_STACK =
   "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', 'Courier New', monospace";
@@ -175,23 +183,146 @@ function formatCoord(value: number): string {
   return value.toFixed(2).replace(/\.?0+$/, "");
 }
 
-function renderModelTreemap(snapshot: UsageSnapshot, top: number): string[] {
+function formatShare(share: number): string {
+  const percent = share * 100;
+  if (percent < 0.1) return "<0.1%";
+  return `${percent.toFixed(1).replace(/\.0$/, "")}%`;
+}
+
+function clipLabel(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : text;
+}
+
+function pointInPolygon(polygon: readonly TreemapPoint[], x: number, y: number): boolean {
+  let sign = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    const cross = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+    if (Math.abs(cross) < 1e-9) continue;
+    const edgeSign = cross > 0 ? 1 : -1;
+    if (sign === 0) sign = edgeSign;
+    else if (sign !== edgeSign) return false;
+  }
+  return true;
+}
+
+function labelFits(polygon: readonly TreemapPoint[], cx: number, cy: number, width: number, height: number): boolean {
+  const halfW = width / 2 + MODEL_LABEL_PADDING;
+  const halfH = height / 2 + MODEL_LABEL_PADDING;
+  const corners: TreemapPoint[] = [
+    { x: cx - halfW, y: cy - halfH },
+    { x: cx + halfW, y: cy - halfH },
+    { x: cx + halfW, y: cy + halfH },
+    { x: cx - halfW, y: cy + halfH },
+  ];
+  return corners.every((corner) => pointInPolygon(polygon, corner.x, corner.y));
+}
+
+interface ModelTreemapLabel {
+  x: number;
+  y: number;
+  text: string;
+}
+
+interface ModelTreemapLegendItem {
+  x: number;
+  y: number;
+  color: string;
+  text: string;
+}
+
+function buildModelTreemap(snapshot: UsageSnapshot): { height: number; render: (top: number) => string[] } | null {
   const models = (snapshot.models ?? []).filter((model) => model.tokens > 0);
-  if (models.length === 0) return [];
+  if (models.length === 0) return null;
   const cells = voronoiTreemap(
     models.map((model) => model.tokens),
     TREEMAP_WIDTH,
     TREEMAP_HEIGHT,
   );
-  const lines = [
-    `<g transform="translate(${PAD_X} ${top + TREEMAP_GAP})" stroke="${COLORS.bg}" stroke-width="2" stroke-linejoin="round">`,
-  ];
+  if (cells.length === 0) return null;
+
+  const total = models.reduce((sum, model) => sum + model.tokens, 0);
+  const colors = models.map((_, index) => MODEL_COLORS[index % MODEL_COLORS.length]!);
+  const labels: ModelTreemapLabel[] = [];
+  const unlabeled: { model: (typeof models)[number]; color: string; share: number }[] = [];
+
   cells.forEach((cell, index) => {
-    const points = cell.points.map((point) => `${formatCoord(point.x)},${formatCoord(point.y)}`).join(" ");
-    lines.push(`<polygon points="${points}" fill="${MODEL_COLORS[index % MODEL_COLORS.length]}"/>`);
+    const model = models[index]!;
+    const share = model.tokens / total;
+    const centroid = polygonCentroid(cell.points);
+    const text = `${clipLabel(model.label, 48)} · ${formatShare(share)}`;
+    const width = Array.from(text).length * MODEL_LABEL_CHAR_WIDTH;
+    if (centroid && labelFits(cell.points, centroid.x, centroid.y, width, MODEL_LABEL_FONT_SIZE)) {
+      labels.push({ x: centroid.x, y: centroid.y, text });
+    } else {
+      unlabeled.push({ model, color: colors[index]!, share });
+    }
   });
-  lines.push(`</g>`);
-  return lines;
+
+  const legendItems: ModelTreemapLegendItem[] = [];
+  let legendX = 0;
+  let legendRow = 0;
+  for (const item of unlabeled) {
+    const text = `${clipLabel(item.model.label, 48)} ${formatShare(item.share)}`;
+    const width = 10 + Array.from(text).length * LEGEND_CHAR_WIDTH;
+    if (legendX > 0 && legendX + width > TREEMAP_WIDTH) {
+      legendX = 0;
+      legendRow++;
+    }
+    legendItems.push({
+      x: legendX,
+      y: legendRow * LEGEND_ROW_HEIGHT,
+      color: item.color,
+      text,
+    });
+    legendX += width + LEGEND_ITEM_GAP;
+  }
+  const legendHeight = legendItems.length > 0 ? LEGEND_TOP_GAP + (legendRow + 1) * LEGEND_ROW_HEIGHT : 0;
+  const height = TREEMAP_GAP + TREEMAP_HEIGHT + legendHeight + PAD_Y;
+
+  return {
+    height,
+    render: (top: number) => {
+      const lines = [
+        `<g transform="translate(${PAD_X} ${top + TREEMAP_GAP})" stroke="${COLORS.bg}" stroke-width="2" stroke-linejoin="round">`,
+      ];
+      cells.forEach((cell, index) => {
+        const points = cell.points.map((point) => `${formatCoord(point.x)},${formatCoord(point.y)}`).join(" ");
+        lines.push(`<polygon points="${points}" fill="${colors[index]}"/>`);
+      });
+      lines.push(`</g>`);
+
+      if (labels.length > 0) {
+        lines.push(
+          `<g transform="translate(${PAD_X} ${top + TREEMAP_GAP})" font-family="${FONT_STACK}" font-size="${MODEL_LABEL_FONT_SIZE}" font-weight="700" text-anchor="middle">`,
+        );
+        for (const label of labels) {
+          lines.push(
+            `<text x="${formatCoord(label.x)}" y="${formatCoord(label.y + MODEL_LABEL_FONT_SIZE * 0.35)}" fill="${COLORS.bg}">${escapeXml(label.text)}</text>`,
+          );
+        }
+        lines.push(`</g>`);
+      }
+
+      if (legendItems.length > 0) {
+        lines.push(
+          `<g transform="translate(${PAD_X} ${top + TREEMAP_GAP + TREEMAP_HEIGHT + LEGEND_TOP_GAP})" font-family="${FONT_STACK}" font-size="${LEGEND_FONT_SIZE}">`,
+        );
+        for (const item of legendItems) {
+          lines.push(
+            `<rect x="${formatCoord(item.x)}" y="${formatCoord(item.y)}" width="8" height="8" rx="1" fill="${item.color}"/>`,
+          );
+          lines.push(
+            `<text x="${formatCoord(item.x + 12)}" y="${formatCoord(item.y + 9)}" fill="${COLORS.label}">${escapeXml(item.text)}</text>`,
+          );
+        }
+        lines.push(`</g>`);
+      }
+      return lines;
+    },
+  };
 }
 
 function totalTokens(day: DayUsage): number {
@@ -303,18 +434,11 @@ export function renderUsageSvg(snapshot: UsageSnapshot): string {
   ]);
 
   const title = `Capy token usage over the last 7 days (UTC): ${formatTokens(total)} tokens`;
-  const hasModels = (snapshot.models ?? []).some((model) => model.tokens > 0);
-  const extra = hasModels
-    ? {
-        height: TREEMAP_GAP + TREEMAP_HEIGHT + PAD_Y,
-        render: (top: number) => renderModelTreemap(snapshot, top),
-      }
-    : undefined;
   return renderGrid(
     grid,
     title,
     { from: CHART_ROW_START, to: CHART_ROW_START + CHART_ROWS - 1 },
-    extra,
+    buildModelTreemap(snapshot) ?? undefined,
   );
 }
 
