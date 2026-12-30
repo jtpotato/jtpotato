@@ -39,19 +39,37 @@ function fakeContext() {
 
 function usageFetch(now = new Date("2026-12-30T05:00:00.000Z")): typeof fetch {
   const day = now.toISOString().slice(0, 10);
-  return async () =>
-    new Response(
-      JSON.stringify({
-        items: [
-          {
-            start: `${day}T00:00:00.000Z`,
-            tokens: { inputTokens: 1500000, outputTokens: 25000, cacheReadTokens: 1000000, cacheWriteTokens: 0 },
-          },
-        ],
-        cursor: null,
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+  return async (input) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+    const body = url.pathname.endsWith("/usage")
+      ? {
+          models: [
+            {
+              model: "anthropic/claude-opus",
+              label: "Claude Opus",
+              tokens: { inputTokens: 1200000, outputTokens: 50000 },
+            },
+            {
+              model: "openai/gpt",
+              label: "GPT",
+              tokens: { inputTokens: 300000, outputTokens: 25000 },
+            },
+          ],
+        }
+      : {
+          items: [
+            {
+              start: `${day}T00:00:00.000Z`,
+              tokens: { inputTokens: 1500000, outputTokens: 25000, cacheReadTokens: 1000000, cacheWriteTokens: 0 },
+            },
+          ],
+          cursor: null,
+        };
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
 }
 
 const env: Env = {
@@ -83,6 +101,7 @@ test("serves a cached SVG response from the official usage API", async () => {
   assert.match(body, /^<svg /);
   assert.match(body, /1\.5M/);
   assert.match(body, /Wed/);
+  assert.equal([...body.matchAll(/<polygon /g)].length, 2);
 
   await settle();
   assert.equal(cache.store.size, 1);

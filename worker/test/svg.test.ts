@@ -17,6 +17,11 @@ function sampleSnapshot(): UsageSnapshot {
       cacheReadTokens: Math.round(inputs[index]! * 0.8),
       cacheWriteTokens: 1000,
     })),
+    models: [
+      { model: "model-a", label: "Model A", tokens: 6_000_000 },
+      { model: "model-b", label: "Model B", tokens: 3_000_000 },
+      { model: "model-c", label: "Model C", tokens: 1_000_000 },
+    ],
   };
 }
 
@@ -33,6 +38,7 @@ test("renderUsageSvg renders a self-contained text-mode terminal graph", () => {
   assert.match(svg, /[█▁▂▃▄▅▆▇]/);
   assert.match(svg, /[┌┐└┘│┤┼┬]/);
   assert.match(svg, /spark/);
+  assert.match(svg, /<polygon /);
   assert.doesNotMatch(svg, /<script/i);
   assert.doesNotMatch(svg, /href=/i);
   assert.doesNotMatch(svg, /<path|<polyline|<circle|<line/i);
@@ -55,6 +61,49 @@ test("renderUsageSvg handles zero usage without throwing", () => {
   assert.match(svg, /total/);
   assert.match(svg, /1K/);
   assert.doesNotMatch(svg, /[█▁▂▃▄▅▆▇]/);
+  assert.doesNotMatch(svg, /<polygon /);
+});
+
+test("renderUsageSvg sizes model treemap polygons by token share", () => {
+  const window = usageWindow(new Date("2026-12-30T05:00:00.000Z"));
+  const svg = renderUsageSvg({
+    from: window.from.toISOString(),
+    to: window.to.toISOString(),
+    days: window.dates.map((date) => ({
+      date,
+      inputTokens: 1000,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    })),
+    models: [
+      { model: "model-a", label: "Model A", tokens: 6000 },
+      { model: "model-b", label: "Model B", tokens: 3000 },
+      { model: "model-c", label: "Model C", tokens: 1000 },
+    ],
+  });
+
+  const polygons = [...svg.matchAll(/<polygon points="([^"]+)" fill="([^"]+)"/g)];
+  assert.equal(polygons.length, 3);
+
+  const areas = polygons.map((match) => {
+    const points = match[1]!.trim().split(/\s+/).map((pair) => {
+      const [x, y] = pair.split(",").map(Number);
+      return { x: x!, y: y! };
+    });
+    let twiceArea = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!;
+      const q = points[(i + 1) % points.length]!;
+      twiceArea += p.x * q.y - q.x * p.y;
+    }
+    return Math.abs(twiceArea) / 2;
+  });
+
+  const totalArea = areas.reduce((sum, area) => sum + area, 0);
+  assert.ok(Math.abs(areas[0]! / totalArea - 0.6) < 0.01);
+  assert.ok(Math.abs(areas[1]! / totalArea - 0.3) < 0.01);
+  assert.ok(Math.abs(areas[2]! / totalArea - 0.1) < 0.01);
 });
 
 test("renderErrorSvg escapes untrusted text", () => {

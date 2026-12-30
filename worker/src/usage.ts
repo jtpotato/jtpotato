@@ -14,10 +14,17 @@ export interface DayUsage {
   cacheWriteTokens: number;
 }
 
+export interface ModelUsage {
+  model: string;
+  label: string;
+  tokens: number;
+}
+
 export interface UsageSnapshot {
   from: string;
   to: string;
   days: DayUsage[];
+  models?: ModelUsage[];
 }
 
 export interface FetchUsageOptions {
@@ -56,6 +63,19 @@ interface ApiUsagePage {
   cursor?: unknown;
 }
 
+interface ApiModelUsageRow {
+  model?: unknown;
+  label?: unknown;
+  tokens?: {
+    inputTokens?: unknown;
+    outputTokens?: unknown;
+  };
+}
+
+interface ApiUsageReport {
+  models?: unknown;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -84,7 +104,7 @@ export function usageWindow(now: Date, days = USAGE_DAYS): { from: Date; to: Dat
   return { from, to, dates };
 }
 
-async function fetchSeriesPage(url: URL, apiKey: string, fetchImpl: typeof fetch, retryDelayMs: number): Promise<ApiUsagePage> {
+async function fetchApiJson(url: URL, apiKey: string, fetchImpl: typeof fetch, retryDelayMs: number): Promise<unknown> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     let response: Response;
@@ -107,7 +127,7 @@ async function fetchSeriesPage(url: URL, apiKey: string, fetchImpl: typeof fetch
     }
 
     if (response.ok) {
-      return (await response.json()) as ApiUsagePage;
+      return (await response.json()) as unknown;
     }
 
     let code: string | undefined;
@@ -159,7 +179,7 @@ export async function fetchDailyUsage(options: FetchUsageOptions): Promise<Usage
     url.searchParams.set("limit", "1000");
     if (cursor) url.searchParams.set("cursor", cursor);
 
-    const payload = await fetchSeriesPage(url, apiKey, fetchImpl, retryDelayMs);
+    const payload = (await fetchApiJson(url, apiKey, fetchImpl, retryDelayMs)) as ApiUsagePage;
     const items = Array.isArray(payload.items) ? payload.items : [];
 
     for (const raw of items) {
@@ -187,6 +207,48 @@ export async function fetchDailyUsage(options: FetchUsageOptions): Promise<Usage
     to: window.to.toISOString(),
     days: window.dates.map((date) => totals.get(date)!),
   };
+}
+
+export async function fetchModelUsage(options: FetchUsageOptions): Promise<ModelUsage[]> {
+  const {
+    apiKey,
+    baseUrl = CAPY_API_DEFAULT_BASE,
+    now = new Date(),
+    days = USAGE_DAYS,
+    fetchImpl = fetch,
+    retryDelayMs = RETRY_DELAY_MS,
+  } = options;
+
+  if (!apiKey) {
+    throw new Error("CAPY_API_KEY is not configured");
+  }
+
+  const window = usageWindow(now, days);
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/usage`;
+  const url = new URL(endpoint);
+  url.searchParams.set("from", window.from.toISOString());
+  url.searchParams.set("to", window.to.toISOString());
+
+  const payload = (await fetchApiJson(url, apiKey, fetchImpl, retryDelayMs)) as ApiUsageReport;
+  const rows = Array.isArray(payload.models) ? payload.models : [];
+  const byModel = new Map<string, ModelUsage>();
+
+  for (const raw of rows) {
+    const row = raw as ApiModelUsageRow;
+    if (typeof row.model !== "string" || row.model.length === 0) continue;
+    const tokens = row.tokens ?? {};
+    const total = toTokenCount(tokens.inputTokens) + toTokenCount(tokens.outputTokens);
+    if (total <= 0) continue;
+    const label = typeof row.label === "string" && row.label.length > 0 ? row.label : row.model;
+    const existing = byModel.get(row.model);
+    if (existing) {
+      existing.tokens += total;
+    } else {
+      byModel.set(row.model, { model: row.model, label, tokens: total });
+    }
+  }
+
+  return [...byModel.values()].sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
 }
 
 function trimFixed(n: number, digits: number): string {

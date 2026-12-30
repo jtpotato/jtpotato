@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   CapyApiError,
   fetchDailyUsage,
+  fetchModelUsage,
   formatTokens,
   niceMax,
   usageWindow,
@@ -114,6 +115,41 @@ test("fetchDailyUsage requests the official series endpoint and follows cursors"
     cacheReadTokens: 2000,
     cacheWriteTokens: 0,
   });
+});
+
+test("fetchModelUsage requests the usage report and sums tokens per model", async () => {
+  const calls: { url: URL; authorization: string | null }[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+    calls.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+    return new Response(
+      JSON.stringify({
+        models: [
+          { model: "model-b", label: "Model B", tokens: { inputTokens: 2000, outputTokens: 100 } },
+          { model: "model-a", label: "Model A", tokens: { inputTokens: 1000, outputTokens: 50 } },
+          { model: "model-a", label: "", tokens: { inputTokens: 500, outputTokens: 0 } },
+          { model: "model-zero", label: "Zero", tokens: { inputTokens: 0, outputTokens: 0 } },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  const models = await fetchModelUsage({
+    apiKey: "capy_test_key",
+    now: new Date("2026-12-30T05:00:00.000Z"),
+    fetchImpl: fakeFetch,
+  });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.url.origin + calls[0]!.url.pathname, "https://api.capy.ai/api/v1/usage");
+  assert.equal(calls[0]!.authorization, "Bearer capy_test_key");
+  assert.equal(calls[0]!.url.searchParams.get("from"), "2026-12-24T00:00:00.000Z");
+  assert.equal(calls[0]!.url.searchParams.get("to"), "2026-12-31T00:00:00.000Z");
+  assert.deepEqual(models, [
+    { model: "model-b", label: "Model B", tokens: 2100 },
+    { model: "model-a", label: "Model A", tokens: 1550 },
+  ]);
 });
 
 test("fetchDailyUsage retries a transient 503 once", async () => {

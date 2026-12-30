@@ -1,4 +1,4 @@
-import { CAPY_API_DEFAULT_BASE, CapyApiError, fetchDailyUsage } from "./usage.ts";
+import { CAPY_API_DEFAULT_BASE, CapyApiError, fetchDailyUsage, fetchModelUsage } from "./usage.ts";
 import { renderErrorSvg, renderUsageSvg } from "./svg.ts";
 
 export interface Env {
@@ -82,8 +82,17 @@ async function loadUsage(apiKey: string, apiBase: string, now: Date, fetchImpl: 
   if (inflight) return inflight;
   let run: Promise<UsageResult>;
   run = (async () => {
-    const snapshot = await fetchDailyUsage({ apiKey, baseUrl: apiBase, now, fetchImpl });
-    return { svg: renderUsageSvg(snapshot), generatedAt: now.getTime() };
+    const [snapshot, models] = await Promise.all([
+      fetchDailyUsage({ apiKey, baseUrl: apiBase, now, fetchImpl }),
+      fetchModelUsage({ apiKey, baseUrl: apiBase, now, fetchImpl }).catch((error) => {
+        console.error(
+          "capy-usage: failed to refresh model usage:",
+          error instanceof Error ? error.message : String(error),
+        );
+        return [];
+      }),
+    ]);
+    return { svg: renderUsageSvg({ ...snapshot, models }), generatedAt: now.getTime() };
   })().finally(() => {
     if (inflight === run) inflight = null;
   });

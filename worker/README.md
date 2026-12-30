@@ -3,7 +3,9 @@
 A tiny Cloudflare Worker that pulls token usage from the official Capy API
 (`GET /api/v1/usage/series`) and renders the last 7 UTC days as a TUI-style SVG:
 box-drawing frame, monospace text, block-character bars, a sparkline, and summary
-lines. The graph is made of text characters, not SVG paths or vector shapes.
+lines. The daily graph is made of text characters. Beneath it, a Voronoi treemap
+of plain polygons shows the model mix, with each model's area proportional to its
+share of input + output tokens over the same window (from `GET /api/v1/usage`).
 
 - Endpoints: `GET /`, `/usage`, `/usage.svg` (also `HEAD`). Anything else is `404`; other methods are `405`.
 - Data: daily UTC buckets, 7 days ending today. Total tokens = `inputTokens + outputTokens`; cache read tokens are shown separately.
@@ -89,7 +91,7 @@ What that means in practice:
 - Worker invocations are likewise only cache misses and background refreshes,
   plus occasional error retries — far below the free tier's 100,000 requests/day.
 - Each invocation renders a small string (well under the free tier's 10 ms CPU
-  limit) and makes one `GET /usage/series` request.
+  limit) and makes one `GET /usage/series` request plus one `GET /usage` request.
 - The last good SVG is also stored in the Workers Cache API for 24 hours as a
   fallback when the Capy API is unavailable, even after the edge cache expires.
 - The Worker also returns `ETag` / `304 Not Modified` for conditional requests.
@@ -134,12 +136,19 @@ GET https://api.capy.ai/api/v1/usage/series
   ?from=<start of 6 days ago, UTC>&to=<start of tomorrow, UTC>
   &granularity=day&limit=1000
 Authorization: Bearer <CAPY_API_KEY>
+
+GET https://api.capy.ai/api/v1/usage
+  ?from=<start of 6 days ago, UTC>&to=<start of tomorrow, UTC>
+Authorization: Bearer <CAPY_API_KEY>
 ```
 
 It follows `cursor` pages until `cursor` is null (with a page cap and cursor loop
 guard), sums `tokens.inputTokens`, `tokens.outputTokens`, `tokens.cacheReadTokens`,
 and `tokens.cacheWriteTokens` per `start` day, and fills days with no rows as zero.
-A `429`, `503`, or 5xx gets one short retry; `401` and other errors fail immediately.
+The report endpoint supplies per-model token totals; the treemap uses
+`inputTokens + outputTokens` per model and falls back to the daily graph alone if
+that request fails. A `429`, `503`, or 5xx gets one short retry; `401` and other
+errors fail immediately.
 
 Because buckets are UTC days, a Melbourne day boundary falls in the middle of a
 UTC bucket; the title says `UTC` so the graph is unambiguous.

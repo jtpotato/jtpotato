@@ -1,3 +1,4 @@
+import { voronoiTreemap } from "./treemap.ts";
 import { dateShort, formatTokens, niceMax, weekdayShort, type DayUsage, type UsageSnapshot } from "./usage.ts";
 
 const COLS = 70;
@@ -16,6 +17,9 @@ const LINE_HEIGHT = 20;
 const PAD_X = 20;
 const PAD_Y = 20;
 const SVG_WIDTH = 676;
+const TREEMAP_WIDTH = SVG_WIDTH - PAD_X * 2;
+const TREEMAP_HEIGHT = 180;
+const TREEMAP_GAP = 8;
 
 const FONT_STACK =
   "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', 'Courier New', monospace";
@@ -32,6 +36,19 @@ const COLORS = {
   barToday: "#7ee787",
   error: "#f85149",
 } as const;
+
+const MODEL_COLORS = [
+  "#7ee787",
+  "#58a6ff",
+  "#bc8cff",
+  "#f0883e",
+  "#39c5cf",
+  "#e3b341",
+  "#f778ba",
+  "#ff7b72",
+  "#56d4dd",
+  "#a5d6ff",
+] as const;
 
 const PARTIAL_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇"];
 const SPARK_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
@@ -102,7 +119,12 @@ function drawFrame(grid: Cell[][], rightText: string): void {
   }
 }
 
-function renderGrid(grid: Cell[][], title: string, chartRows?: { from: number; to: number }): string {
+function renderGrid(
+  grid: Cell[][],
+  title: string,
+  chartRows?: { from: number; to: number },
+  extra?: { height: number; render: (top: number) => string[] },
+): string {
   const lines: string[] = [];
   let top = PAD_Y;
 
@@ -133,7 +155,9 @@ function renderGrid(grid: Cell[][], title: string, chartRows?: { from: number; t
     top += rowHeight;
   }
 
-  const height = top + PAD_Y;
+  const baseHeight = top + PAD_Y;
+  const height = baseHeight + (extra?.height ?? 0);
+  const extraLines = extra ? extra.render(baseHeight) : [];
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_WIDTH}" height="${height}" viewBox="0 0 ${SVG_WIDTH} ${height}" role="img" aria-label="${escapeXml(title)}">`,
@@ -142,8 +166,32 @@ function renderGrid(grid: Cell[][], title: string, chartRows?: { from: number; t
     `<g font-family="${FONT_STACK}" font-size="${FONT_SIZE}" font-weight="400">`,
     ...lines,
     `</g>`,
+    ...extraLines,
     `</svg>`,
   ].join("\n");
+}
+
+function formatCoord(value: number): string {
+  return value.toFixed(2).replace(/\.?0+$/, "");
+}
+
+function renderModelTreemap(snapshot: UsageSnapshot, top: number): string[] {
+  const models = (snapshot.models ?? []).filter((model) => model.tokens > 0);
+  if (models.length === 0) return [];
+  const cells = voronoiTreemap(
+    models.map((model) => model.tokens),
+    TREEMAP_WIDTH,
+    TREEMAP_HEIGHT,
+  );
+  const lines = [
+    `<g transform="translate(${PAD_X} ${top + TREEMAP_GAP})" stroke="${COLORS.bg}" stroke-width="2" stroke-linejoin="round">`,
+  ];
+  cells.forEach((cell, index) => {
+    const points = cell.points.map((point) => `${formatCoord(point.x)},${formatCoord(point.y)}`).join(" ");
+    lines.push(`<polygon points="${points}" fill="${MODEL_COLORS[index % MODEL_COLORS.length]}"/>`);
+  });
+  lines.push(`</g>`);
+  return lines;
 }
 
 function totalTokens(day: DayUsage): number {
@@ -255,7 +303,19 @@ export function renderUsageSvg(snapshot: UsageSnapshot): string {
   ]);
 
   const title = `Capy token usage over the last 7 days (UTC): ${formatTokens(total)} tokens`;
-  return renderGrid(grid, title, { from: CHART_ROW_START, to: CHART_ROW_START + CHART_ROWS - 1 });
+  const hasModels = (snapshot.models ?? []).some((model) => model.tokens > 0);
+  const extra = hasModels
+    ? {
+        height: TREEMAP_GAP + TREEMAP_HEIGHT + PAD_Y,
+        render: (top: number) => renderModelTreemap(snapshot, top),
+      }
+    : undefined;
+  return renderGrid(
+    grid,
+    title,
+    { from: CHART_ROW_START, to: CHART_ROW_START + CHART_ROWS - 1 },
+    extra,
+  );
 }
 
 export function renderErrorSvg(message: string, detail?: string): string {
