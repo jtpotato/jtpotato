@@ -30,14 +30,14 @@ npm run deploy
 Wrangler prints the deployed URL, for example:
 
 ```text
-https://capy-usage-tui.<your-subdomain>.workers.dev
+https://jtpotato-readme-worker.<your-subdomain>.workers.dev
 ```
 
 Check it:
 
 ```bash
-curl -I https://capy-usage-tui.<your-subdomain>.workers.dev/usage.svg
-curl -sS https://capy-usage-tui.<your-subdomain>.workers.dev/usage.svg -o usage.svg
+curl -I https://jtpotato-readme-worker.<your-subdomain>.workers.dev/usage.svg
+curl -sS https://jtpotato-readme-worker.<your-subdomain>.workers.dev/usage.svg -o usage.svg
 open usage.svg
 ```
 
@@ -49,7 +49,7 @@ and an `X-Usage-Generated-At` header.
 Once deployed, put the image URL in a README (or anywhere else that accepts an image):
 
 ```html
-<img src="https://capy-usage-tui.<your-subdomain>.workers.dev/usage.svg" alt="Capy token usage over the last 7 days" width="676" />
+<img src="https://jtpotato-readme-worker.<your-subdomain>.workers.dev/usage.svg" alt="Capy token usage over the last 7 days" width="676" />
 ```
 
 GitHub's image proxy (camo) and browsers cache the image too, which cuts requests
@@ -109,14 +109,14 @@ Edit the `vars` block in `wrangler.jsonc`, then run `npm run deploy` again:
 | `CACHE_STALE_SECONDS` | `86400` | `stale-while-revalidate` window and last-good backup TTL. Clamped to 60–604800. |
 
 The API key is a secret, not a var: manage it with `wrangler secret put CAPY_API_KEY`
-(or **Workers & Pages → capy-usage-tui → Settings → Variables and Secrets** in the
+(or **Workers & Pages → jtpotato-readme-worker → Settings → Variables and Secrets** in the
 Cloudflare dashboard). A new Worker version also gets a fresh Workers Cache key,
 so layout changes take effect on deploy; bump `BACKUP_CACHE_PATH` in `src/index.ts`
 if you ever need to invalidate the fallback snapshot too.
 
 ## Custom domain (optional)
 
-In the Cloudflare dashboard, open **Workers & Pages → capy-usage-tui → Settings →
+In the Cloudflare dashboard, open **Workers & Pages → jtpotato-readme-worker → Settings →
 Domains & Routes** and add a Custom Domain or Route, or add a `routes` entry to
 `wrangler.jsonc`, for example:
 

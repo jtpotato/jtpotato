@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "capy-usage-tui",
+  "name": "jtpotato-readme-worker",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-29",
   "observability": {
