@@ -1,0 +1,280 @@
+import { dateShort, formatTokens, niceMax, weekdayShort, type DayUsage, type UsageSnapshot } from "./usage.ts";
+
+const COLS = 70;
+const ROWS = 17;
+const CHART_ROWS = 8;
+const DAY_SLOTS = 7;
+const BAR_WIDTH = 5;
+const SLOT_WIDTH = 8;
+const PLOT_START_COL = 11;
+const AXIS_COL = 9;
+const LABEL_END_COL = 7;
+
+const FONT_SIZE = 15;
+const LINE_HEIGHT = 20;
+const PAD_X = 20;
+const PAD_Y = 20;
+const SVG_WIDTH = 676;
+
+const FONT_STACK =
+  "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', 'Courier New', monospace";
+
+const COLORS = {
+  bg: "#0b0f14",
+  frame: "#3d444d",
+  title: "#7ee787",
+  muted: "#6e7681",
+  axis: "#484f58",
+  label: "#8b949e",
+  text: "#c9d1d9",
+  bar: "#3fb950",
+  barToday: "#7ee787",
+  error: "#f85149",
+} as const;
+
+const PARTIAL_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇"];
+const SPARK_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+
+interface Cell {
+  ch: string;
+  color: string;
+  bold: boolean;
+}
+
+type Segment = readonly [text: string, color: string, bold?: boolean];
+
+function createGrid(rows: number): Cell[][] {
+  return Array.from({ length: rows }, () =>
+    Array.from({ length: COLS }, () => ({ ch: " ", color: COLORS.text, bold: false })),
+  );
+}
+
+function put(grid: Cell[][], row: number, col: number, text: string, color: string, bold = false): number {
+  let c = col;
+  for (const ch of Array.from(text)) {
+    if (row >= 0 && row < grid.length && c >= 0 && c < COLS) {
+      grid[row]![c] = { ch, color, bold };
+    }
+    c++;
+  }
+  return c;
+}
+
+function putRight(grid: Cell[][], row: number, endCol: number, text: string, color: string, bold = false): void {
+  const length = Array.from(text).length;
+  put(grid, row, endCol - length + 1, text, color, bold);
+}
+
+function putSegments(grid: Cell[][], row: number, col: number, segments: readonly Segment[]): number {
+  let c = col;
+  for (const [text, color, bold] of segments) {
+    c = put(grid, row, c, text, color, bold ?? false);
+  }
+  return c;
+}
+
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function drawFrame(grid: Cell[][], rightText: string): void {
+  const leftText = "capy usage";
+  put(grid, 0, 0, "┌─ ", COLORS.frame);
+  let c = put(grid, 0, 3, leftText, COLORS.title, true);
+  c = put(grid, 0, c, " ", COLORS.frame);
+  const fill = Math.max(0, COLS - 3 - leftText.length - 1 - 1 - rightText.length - 3);
+  c = put(grid, 0, c, "─".repeat(fill), COLORS.frame);
+  c = put(grid, 0, c, " ", COLORS.frame);
+  c = put(grid, 0, c, rightText, COLORS.muted);
+  put(grid, 0, c, " ─┐", COLORS.frame);
+
+  const last = grid.length - 1;
+  put(grid, last, 0, `└${"─".repeat(COLS - 2)}┘`, COLORS.frame);
+  for (let r = 1; r < last; r++) {
+    put(grid, r, 0, "│", COLORS.frame);
+    put(grid, r, COLS - 1, "│", COLORS.frame);
+  }
+}
+
+function renderGrid(grid: Cell[][], title: string, stretchRows?: { from: number; to: number }): string {
+  const height = PAD_Y * 2 + grid.length * LINE_HEIGHT;
+  const lines: string[] = [];
+  const stretch = LINE_HEIGHT / FONT_SIZE;
+
+  for (let r = 0; r < grid.length; r++) {
+    const cells = grid[r]!;
+    const y = PAD_Y + r * LINE_HEIGHT + FONT_SIZE;
+    const spans: string[] = [];
+    let start = 0;
+    while (start < COLS) {
+      let end = start + 1;
+      while (end < COLS && cells[end]!.color === cells[start]!.color && cells[end]!.bold === cells[start]!.bold) {
+        end++;
+      }
+      const text = cells
+        .slice(start, end)
+        .map((cell) => cell.ch)
+        .join("");
+      const attrs = [`fill="${cells[start]!.color}"`];
+      if (cells[start]!.bold) attrs.push('font-weight="700"');
+      spans.push(`<tspan ${attrs.join(" ")}>${escapeXml(text)}</tspan>`);
+      start = end;
+    }
+
+    const shouldStretch = stretchRows !== undefined && r >= stretchRows.from && r <= stretchRows.to;
+    if (shouldStretch) {
+      lines.push(
+        `<text x="0" y="0" transform="translate(${PAD_X} ${y}) scale(1 ${stretch.toFixed(4)})" xml:space="preserve">${spans.join("")}</text>`,
+      );
+    } else {
+      lines.push(`<text x="${PAD_X}" y="${y}" xml:space="preserve">${spans.join("")}</text>`);
+    }
+  }
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_WIDTH}" height="${height}" viewBox="0 0 ${SVG_WIDTH} ${height}" role="img" aria-label="${escapeXml(title)}">`,
+    `<title>${escapeXml(title)}</title>`,
+    `<rect width="${SVG_WIDTH}" height="${height}" fill="${COLORS.bg}"/>`,
+    `<g font-family="${FONT_STACK}" font-size="${FONT_SIZE}" font-weight="400">`,
+    ...lines,
+    `</g>`,
+    `</svg>`,
+  ].join("\n");
+}
+
+function totalTokens(day: DayUsage): number {
+  return day.inputTokens + day.outputTokens;
+}
+
+function sparkline(days: readonly DayUsage[], maxTokens: number): string {
+  return days
+    .map((day) => {
+      const value = totalTokens(day);
+      if (value <= 0 || maxTokens <= 0) return " ";
+      const level = Math.max(1, Math.min(7, Math.round((value / maxTokens) * 7)));
+      return SPARK_BLOCKS[level]!;
+    })
+    .join("");
+}
+
+export function renderUsageSvg(snapshot: UsageSnapshot): string {
+  const days = snapshot.days.slice(0, DAY_SLOTS);
+  const grid = createGrid(ROWS);
+  drawFrame(grid, "last 7 days · UTC");
+
+  const totalInput = days.reduce((sum, day) => sum + day.inputTokens, 0);
+  const totalOutput = days.reduce((sum, day) => sum + day.outputTokens, 0);
+  const totalCacheRead = days.reduce((sum, day) => sum + day.cacheReadTokens, 0);
+  const total = totalInput + totalOutput;
+  const values = days.map(totalTokens);
+  const maxTokens = Math.max(0, ...values);
+  const axisMax = niceMax(maxTokens);
+  const peakIndex = values.indexOf(maxTokens);
+  const peakDay = peakIndex >= 0 ? days[peakIndex] : undefined;
+
+  for (let row = 0; row < CHART_ROWS; row++) {
+    const gridRow = 2 + row;
+    put(grid, gridRow, AXIS_COL, "┤", COLORS.axis);
+
+    if (row % 2 === 0) {
+      const axisValue = (axisMax * (CHART_ROWS - row)) / CHART_ROWS;
+      putRight(grid, gridRow, LABEL_END_COL, formatTokens(axisValue), COLORS.label);
+    }
+
+    for (let slot = 0; slot < days.length && slot < DAY_SLOTS; slot++) {
+      const value = values[slot] ?? 0;
+      const eighths = value > 0 ? Math.max(1, Math.round((value / axisMax) * CHART_ROWS * 8)) : 0;
+      const bottomIndex = CHART_ROWS - 1 - row;
+      const cellEighths = Math.max(0, Math.min(8, eighths - bottomIndex * 8));
+      if (cellEighths === 0) continue;
+
+      const ch = cellEighths === 8 ? "█" : PARTIAL_BLOCKS[cellEighths - 1]!;
+      const color = slot === days.length - 1 ? COLORS.barToday : COLORS.bar;
+      put(grid, gridRow, PLOT_START_COL + slot * SLOT_WIDTH, ch.repeat(BAR_WIDTH), color);
+    }
+  }
+
+  const baselineRow = 2 + CHART_ROWS;
+  putRight(grid, baselineRow, LABEL_END_COL, "0", COLORS.label);
+  put(grid, baselineRow, AXIS_COL, "┼", COLORS.axis);
+  put(grid, baselineRow, AXIS_COL + 1, "─", COLORS.axis);
+  for (let col = PLOT_START_COL; col < COLS - 1; col++) {
+    const offset = col - PLOT_START_COL;
+    const isTick = offset % SLOT_WIDTH === 2 && offset <= (DAY_SLOTS - 1) * SLOT_WIDTH + 2;
+    put(grid, baselineRow, col, isTick ? "┬" : "─", COLORS.axis);
+  }
+
+  const labelsRow = baselineRow + 1;
+  for (let slot = 0; slot < days.length && slot < DAY_SLOTS; slot++) {
+    const day = days[slot]!;
+    const isToday = slot === days.length - 1;
+    put(
+      grid,
+      labelsRow,
+      PLOT_START_COL + 1 + slot * SLOT_WIDTH,
+      weekdayShort(day.date),
+      isToday ? COLORS.text : COLORS.label,
+      isToday,
+    );
+  }
+
+  const summaryRow = labelsRow + 2;
+  putSegments(grid, summaryRow, 2, [
+    ["total ", COLORS.label],
+    [formatTokens(total), COLORS.title, true],
+    [" tokens · in ", COLORS.label],
+    [formatTokens(totalInput), COLORS.text],
+    [" (cache ", COLORS.label],
+    [formatTokens(totalCacheRead), COLORS.muted],
+    [") · out ", COLORS.label],
+    [formatTokens(totalOutput), COLORS.text],
+  ]);
+
+  const statsRow = summaryRow + 1;
+  const stats: Segment[] = [
+    ["avg ", COLORS.label],
+    [formatTokens(total / DAY_SLOTS), COLORS.text],
+    ["/day · peak ", COLORS.label],
+  ];
+  if (maxTokens > 0 && peakDay) {
+    stats.push([`${dateShort(peakDay.date)} `, COLORS.text], [formatTokens(maxTokens), COLORS.title, true]);
+  } else {
+    stats.push(["—", COLORS.muted]);
+  }
+  putSegments(grid, statsRow, 2, stats);
+
+  const sparkRow = statsRow + 1;
+  putSegments(grid, sparkRow, 2, [
+    ["spark ", COLORS.label],
+    [sparkline(days, maxTokens), COLORS.bar],
+    [" tokens/day", COLORS.muted],
+  ]);
+
+  const title = `Capy token usage over the last 7 days (UTC): ${formatTokens(total)} tokens`;
+  return renderGrid(grid, title, { from: 2, to: 2 + CHART_ROWS - 1 });
+}
+
+export function renderErrorSvg(message: string, detail?: string): string {
+  const grid = createGrid(5);
+  drawFrame(grid, "error");
+
+  const clip = (text: string, max: number): string => {
+    const chars = Array.from(text);
+    return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : text;
+  };
+
+  putSegments(grid, 2, 2, [
+    ["[ERR] ", COLORS.error, true],
+    [clip(message, 58), COLORS.text],
+  ]);
+  if (detail) {
+    put(grid, 3, 8, clip(detail, 58), COLORS.muted);
+  }
+
+  return renderGrid(grid, `Capy usage error: ${message}`);
+}

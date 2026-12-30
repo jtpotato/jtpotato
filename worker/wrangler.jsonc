@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "capy-usage-tui",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-29",
+  "observability": {
+    "enabled": true
+  },
+  "cache": {
+    "enabled": true
+  },
+  "vars": {
+    "CAPY_API_BASE": "https://api.capy.ai/api/v1",
+    "CACHE_MAX_AGE_SECONDS": "900",
+    "CACHE_STALE_SECONDS": "86400"
+  }
+}
