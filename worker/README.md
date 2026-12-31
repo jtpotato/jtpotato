@@ -119,7 +119,7 @@ available on every Workers plan including free. The response headers drive it:
 
 | Response | `Cache-Control` | What happens |
 | --- | --- | --- |
-| Fresh SVG | `public, max-age=900, stale-while-revalidate=86400` | Served from Cloudflare's cache without running the Worker for 15 min. After that, stale is served immediately while the Worker refreshes in the background. |
+| Fresh SVG | `public, max-age=900, stale-while-revalidate=600` | Served from Cloudflare's cache without running the Worker for 15 min. After that, stale is served immediately while the Worker refreshes in the background. `max-age + stale-while-revalidate` is capped at 59 min so GitHub's camo proxy never holds an image for more than an hour. |
 | Last-good snapshot after an API failure | `public, max-age=60, stale-while-revalidate=300` | Keeps showing the last snapshot and retries the API after 60s. Marked `X-Usage-Stale: 1` or `X-Neofetch-Stale: 1`. |
 | Error SVG when the API fails and nothing is cached | `public, max-age=30, stale-while-revalidate=300` | A short negative cache so an outage does not cause a burst of API calls. Marked `X-Usage-Error: 1` or `X-Neofetch-Error: 1`. |
 | Missing `CAPY_API_KEY` (usage only) | `no-store` | Setup error shown in the TUI frame. |
@@ -152,7 +152,7 @@ Edit the `vars` block in `wrangler.jsonc`, then run `npm run deploy` again:
 | `GITHUB_USER` | `jtpotato` | GitHub login rendered by `/neofetch`. |
 | `GITHUB_API_BASE` | `https://api.github.com` | GitHub API base URL. |
 | `CACHE_MAX_AGE_SECONDS` | `900` | How long a rendered SVG is fresh. Clamped to 30–86400. Lower = fresher, more API calls. |
-| `CACHE_STALE_SECONDS` | `86400` | `stale-while-revalidate` window and last-good backup TTL. Clamped to 60–604800. |
+| `CACHE_STALE_SECONDS` | `600` | `stale-while-revalidate` window. Clamped so `CACHE_MAX_AGE_SECONDS + CACHE_STALE_SECONDS` stays under 1 hour (3540s). |
 
 The API keys are secrets, not vars: manage them with `wrangler secret put CAPY_API_KEY`
 and optionally `wrangler secret put GITHUB_TOKEN` (or **Workers & Pages →

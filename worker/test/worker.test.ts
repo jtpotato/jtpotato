@@ -165,7 +165,7 @@ test("serves a neofetch SVG from the GitHub profile and avatar", async () => {
 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Content-Type"), "image/svg+xml; charset=utf-8");
-  assert.equal(response.headers.get("Cache-Control"), "public, max-age=900, stale-while-revalidate=86400");
+  assert.equal(response.headers.get("Cache-Control"), "public, max-age=900, stale-while-revalidate=600");
   assert.equal(response.headers.get("X-Neofetch-Generated-At"), now.toISOString());
   assert.equal(response.headers.get("ETag"), `W/"capy-neofetch-${now.getTime()}"`);
 
@@ -273,7 +273,7 @@ const env: Env = {
   CAPY_API_KEY: "capy_test_key",
   CAPY_API_BASE: "https://api.capy.ai/api/v1",
   CACHE_MAX_AGE_SECONDS: "900",
-  CACHE_STALE_SECONDS: "86400",
+  CACHE_STALE_SECONDS: "600",
 };
 
 test("serves a cached SVG response from the official usage API", async () => {
@@ -290,7 +290,7 @@ test("serves a cached SVG response from the official usage API", async () => {
 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Content-Type"), "image/svg+xml; charset=utf-8");
-  assert.equal(response.headers.get("Cache-Control"), "public, max-age=900, stale-while-revalidate=86400");
+  assert.equal(response.headers.get("Cache-Control"), "public, max-age=900, stale-while-revalidate=600");
   assert.equal(response.headers.get("X-Usage-Generated-At"), now.toISOString());
   assert.equal(response.headers.get("ETag"), `W/"capy-usage-${now.getTime()}"`);
 

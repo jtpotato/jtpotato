@@ -38,7 +38,9 @@ interface SvgResponseOptions {
 
 const SVG_CONTENT_TYPE = "image/svg+xml; charset=utf-8";
 const DEFAULT_MAX_AGE_SECONDS = 900;
-const DEFAULT_STALE_SECONDS = 86_400;
+const DEFAULT_STALE_SECONDS = 600;
+const MAX_CACHE_TOTAL_SECONDS = 3540;
+const BACKUP_TTL_SECONDS = 86_400;
 const STALE_FALLBACK_MAX_AGE_SECONDS = 60;
 const STALE_FALLBACK_WINDOW_SECONDS = 300;
 const ERROR_CACHE_MAX_AGE_SECONDS = 30;
@@ -192,7 +194,7 @@ async function serveCachedSvg(
   const prefix = headerPrefix(kind);
   try {
     const result = await load();
-    ctx.waitUntil(writeBackup(cache, url, backupPath, result.svg, result.generatedAt, staleWindow, kind));
+    ctx.waitUntil(writeBackup(cache, url, backupPath, result.svg, result.generatedAt, BACKUP_TTL_SECONDS, kind));
     return buildSvgResponse(request, result.svg, {
       kind,
       status: 200,
@@ -251,8 +253,11 @@ export async function handleRequest(
     });
   }
 
-  const maxAge = parseSeconds(env.CACHE_MAX_AGE_SECONDS, DEFAULT_MAX_AGE_SECONDS, 30, 86_400);
-  const staleWindow = Math.max(maxAge, parseSeconds(env.CACHE_STALE_SECONDS, DEFAULT_STALE_SECONDS, 60, 604_800));
+  const maxAge = parseSeconds(env.CACHE_MAX_AGE_SECONDS, DEFAULT_MAX_AGE_SECONDS, 30, 1800);
+  const staleWindow = Math.min(
+    parseSeconds(env.CACHE_STALE_SECONDS, DEFAULT_STALE_SECONDS, 60, MAX_CACHE_TOTAL_SECONDS),
+    MAX_CACHE_TOTAL_SECONDS - maxAge,
+  );
   const cache = deps.cache ?? caches.default;
   const now = deps.now?.() ?? new Date();
   const fetchImpl = deps.fetchImpl ?? fetch;

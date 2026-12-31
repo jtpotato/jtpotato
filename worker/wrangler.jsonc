@@ -12,6 +12,6 @@
   "vars": {
     "CAPY_API_BASE": "https://api.capy.ai/api/v1",
     "CACHE_MAX_AGE_SECONDS": "900",
-    "CACHE_STALE_SECONDS": "86400"
+    "CACHE_STALE_SECONDS": "600"
   }
 }
